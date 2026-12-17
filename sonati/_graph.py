@@ -10,8 +10,8 @@ from torch.utils.data import Dataset
 from sonati._preprocessing import preprocess
 
 
-def _knn_indices(coords: np.ndarray, k: int, n_jobs: int | None = None,
-                  query_chunk_size: int = 5_000_000) -> torch.Tensor:
+def _knn_indices(coords: np.ndarray, k: int, n_jobs: int | None = None, query_chunk_size: int = 5_000_000
+                 ) -> torch.Tensor:
     """
     Return (n, k) neighbour indices excluding self.
     Stored as int32 (not default int64) and queried in chunks
@@ -38,8 +38,15 @@ def _knn_indices(coords: np.ndarray, k: int, n_jobs: int | None = None,
         stop = min(start + query_chunk_size, n)
         # Query neighbours
         chunk_idx = nbrs.kneighbors(coords[start:stop], n_neighbors=k + 1, return_distance=False)
+
+        # Drop the query by its index
+        query_idxs = np.arange(start, stop)[:, None]  # get query indices
+        to_drop = chunk_idx == query_idxs  # check which chunk rows correspond to query indices (to exclude self)
+        # Special case: the query is not among its own k+1 neighbour candidates (more than k rows tie with it)
+        # One candidate still has to go to leave k, so drop the last
+        to_drop[~to_drop.any(axis=1), -1] = True
         # Fill results array
-        result[start:stop] = chunk_idx[:, 1:]
+        result[start:stop] = chunk_idx[~to_drop].reshape(stop - start, k)
 
     # Shut down joblib's executor used to compute the neighbourhood graph in parallel
     # (otherwise it could block DataLoader fork later)

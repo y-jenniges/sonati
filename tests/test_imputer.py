@@ -857,6 +857,29 @@ def test_knn_indices_nearest_neighbour_in_column_zero():
         assert idx[i, 0] == true_nearest
 
 
+@pytest.mark.parametrize("chunk_size", [5_000_000, 37])
+def test_knn_indices_excludes_self_with_repeated_locations(chunk_size):
+    # On gridded data every location repeats once per time step, so the query is one of
+    # many rows at distance 0 and not necessarily the first one the search returns
+    from sonati._graph import _knn_indices
+
+    # Dummy data
+    rng = np.random.default_rng(0)
+    coords = np.repeat(rng.uniform(-10, 10, size=(40, 4)), 13, axis=0)
+    own = np.arange(len(coords))[:, None]
+    dists = np.linalg.norm(coords[:, None] - coords[None], axis=2)
+    np.fill_diagonal(dists, np.inf)
+
+    for k in (5, 20):  # fewer and more neighbours than rows per location
+        idx = _knn_indices(coords, k, query_chunk_size=chunk_size).numpy()
+        assert idx.shape == (len(coords), k)
+        assert not (idx == own).any()
+        assert all(len(set(row)) == k for row in idx)
+
+        # The neighbours are still the k nearest ones, in order of distance
+        np.testing.assert_allclose(np.take_along_axis(dists, idx, axis=1), np.sort(dists, axis=1)[:, :k])
+
+
 def test_neighbour_values_hidden():
     # Values NaN-ed in neighbour_values must be invisible as neighbour features
     # while the same rows remain fully usable as queries (targets/inputs)
